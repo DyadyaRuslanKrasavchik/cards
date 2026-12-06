@@ -1,8 +1,8 @@
 'use strict';
-/* EX PLURIBUS UNUM — офлайн-приложение для заучивания слов.
+/* Уруру — офлайн-приложение для заучивания слов.
    Все данные хранятся только на этом устройстве (localStorage). Никаких сетевых запросов. */
 {
-const VERSION = '1.1';
+const VERSION = '1.2';
 const KEY = 'kartochki.v1';
 const app = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -207,7 +207,7 @@ V.home = () => {
   if (ui.folder && !folders.includes(ui.folder)) ui.folder = '';
   const sets = S.sets.filter(s => !ui.folder || s.folder === ui.folder).sort((a, b) => b.updated - a.updated);
   return `
-  <div class="home-top"><h1 class="brand">EX PLURIBUS UNUM</h1>
+  <div class="home-top"><h1 class="brand">Уруру</h1>
     <button class="ic" data-a="toggleSearch" aria-label="Поиск">${ic('search')}</button>
     <button class="ic" data-a="nav" data-v="settings" aria-label="Настройки">${ic('gear')}</button></div>
   <div class="stats">
@@ -591,7 +591,7 @@ V.settings = () => {
     <label class="btn ghost">Восстановить из файла<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
   <h2>Данные</h2>
   <button class="btn red wide" data-a="wipe">${ic('trash')} Удалить все данные</button>
-  <p class="hint" style="margin-top:20px">EX PLURIBUS UNUM ${VERSION}. Работает без интернета. Приложение ничего не отправляет в сеть: нет рекламы, аналитики и учётных записей.</p>`;
+  <p class="hint" style="margin-top:20px">Уруру ${VERSION}. Работает без интернета. Приложение ничего не отправляет в сеть: нет рекламы, аналитики и учётных записей.</p>`;
 };
 
 /* ---------- действия ---------- */
@@ -689,7 +689,7 @@ const A = {
     const data = JSON.stringify({ app: 'kartochki', v: 1, saved: new Date().toISOString(), sets: S.sets, settings: S.settings, stats: S.stats });
     const name = 'kartochki-' + today() + '.json';
     const file = new File([data], name, { type: 'application/json' });
-    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Резервная копия EX PLURIBUS UNUM' }); return; } }
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Резервная копия Уруру' }); return; } }
     catch (e) { if (e && e.name === 'AbortError') return; }
     const url = URL.createObjectURL(file), a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);

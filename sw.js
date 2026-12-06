@@ -1,6 +1,6 @@
 // Офлайн-режим: все файлы приложения сохраняются на устройстве при первом открытии.
 // При выпуске новой версии меняется номер CACHE — тогда телефон загрузит обновление.
-const CACHE = 'kartochki-v2';
+const CACHE = 'kartochki-v3';
 const FILES = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
