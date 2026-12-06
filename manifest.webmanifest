@@ -1,6 +1,6 @@
 {
-  "name": "Карточки",
-  "short_name": "Карточки",
+  "name": "EX PLURIBUS UNUM",
+  "short_name": "Ex Pluribus",
   "description": "Заучивание слов без интернета: карточки, заучивание, тест, подбор",
   "lang": "ru",
   "start_url": "./",
