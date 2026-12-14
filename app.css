@@ -193,3 +193,18 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 .toast[hidden]{display:none}
 .danger{color:var(--red)}
 @media (min-width:560px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.face{font-size:36px}}
+
+/* примеры предложений: оборот карточки, режимы «Собери предложение» */
+.face.back.hasex{padding-bottom:120px}
+.face .ex{position:absolute;left:36px;right:10px;bottom:12px;display:flex;align-items:flex-start;gap:4px;text-align:left;font-size:15px;line-height:1.3;font-weight:400}
+.face .ex>div{flex:1}
+.face .ex .exen{font-weight:600}
+.face .ex .exru{color:var(--mute);margin-top:2px}
+.face .ex .ic{position:static;flex:none;width:40px;height:40px}
+.built{min-height:56px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border-radius:14px;border:2px dashed var(--line);margin-bottom:14px}
+.built.ok{border:2px solid var(--green);background:var(--green2)}
+.built.bad{border:2px solid var(--red);background:var(--red2)}
+.bank{display:flex;flex-wrap:wrap;gap:8px}
+.tk{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;background:var(--blue2);color:var(--blue);font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.built .tk{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.bank .tk.used{opacity:.25}

@@ -36,7 +36,15 @@ const ic = n => '<svg viewBox="0 0 24 24" aria-hidden="true">' + I[n] + '</svg>'
 
 /* ---------- данные ---------- */
 function blank() {
-  return { v: 1, sets: [], settings: { answer: 'd', autoSpeak: false, rate: 0.9, filter: 'all' }, stats: { days: {} } };
+  return { v: 1, sets: [], settings: { answer: 'd', autoSpeak: false, rate: 0.9, filter: 'all' }, stats: { days: {} }, examples: {} };
+}
+/* примеры предложений: ключ — слово в нижнем регистре без пробелов по краям, значение — список {en, ru, gap} */
+function exKey(t) { return String(t ?? '').trim().toLowerCase(); }
+function cleanExList(list) {
+  if (!Array.isArray(list)) return [];
+  const s = (x, n) => typeof x === 'string' ? x.slice(0, n).trim() : '';
+  return list.filter(e => e && typeof e === 'object').slice(0, 20)
+    .map(e => ({ en: s(e.en, 500), ru: s(e.ru, 500), gap: s(e.gap, 200) })).filter(e => e.en);
 }
 function sample() {
   const words = [['apple','яблоко'],['to remember','запоминать'],['journey','путешествие'],['brave','смелый'],['to borrow','одалживать, брать взаймы'],
@@ -71,6 +79,12 @@ function sanitize(o) {
   }
   if (o.stats && o.stats.days && typeof o.stats.days === 'object') {
     for (const [k, v] of Object.entries(o.stats.days)) if (DATE_RE.test(k) && typeof v === 'number' && v >= 0) b.stats.days[k] = Math.floor(v);
+  }
+  if (o.examples && typeof o.examples === 'object' && !Array.isArray(o.examples)) {
+    for (const [k, v] of Object.entries(o.examples).slice(0, 20000)) {
+      const key = exKey(k).slice(0, 200), list = cleanExList(v);
+      if (key && key !== '__proto__' && list.length) b.examples[key] = list;
+    }
   }
   return b;
 }
@@ -263,6 +277,9 @@ V.set = r => {
     <button class="mode" data-a="mode" data-v="learn" ${dis}>${ic('brain')}<b>Заучивание</b><span>Выбор, затем ввод</span></button>
     <button class="mode" data-a="mode" data-v="testSetup" ${p.length < 2 ? 'disabled' : ''}>${ic('test')}<b>Тест</b><span>Проверь себя</span></button>
     <button class="mode" data-a="mode" data-v="match" ${p.length < 2 ? 'disabled' : ''}>${ic('match')}<b>Подбор</b><span>Соедини пары на время</span></button>
+    <button class="mode" data-a="mode" data-v="gaps" ${dis}>${ic('edit')}<b>Пропуски</b><span>Вставь слово в предложение</span></button>
+    <button class="mode" data-a="mode" data-v="build" ${dis}>${ic('shuffle')}<b>Собери предложение</b><span>Расставь слова по порядку</span></button>
+    <button class="mode full" data-a="mode" data-v="listen" ${dis}>${ic('sound')}<b>На слух</b><span>Услышь и впиши слово</span></button>
     <button class="mode full" data-a="review" data-id="${esc(s.id)}" ${due ? '' : 'disabled'}>${ic('repeat')}<b>Повторение</b><span>${due ? 'Сегодня: ' + due : 'Сегодня нечего'}</span></button>
   </div>
   <h2>Слова</h2>
@@ -341,7 +358,7 @@ V.cards = r => {
   <div class="counter"><span class="pill r">${M.learn.length}</span><span>${M.i + 1} / ${n}</span><span class="pill g">${M.know.length}</span></div>
   <div class="flash ${M.fl ? 'fl' : ''}" data-a="flip" id="flash"><div class="in">
     <div class="face${sz(front)}"><small>${M.swap ? 'Перевод' : 'Слово'}</small>${sayBtn(front)}<span>${esc(front)}</span></div>
-    <div class="face back${sz(backS)}"><small>${M.swap ? 'Слово' : 'Перевод'}</small>${sayBtn(backS)}<span>${esc(backS)}</span></div></div></div>
+    <div class="face back${sz(backS)}${exOf(c).length ? ' hasex' : ''}"><small>${M.swap ? 'Слово' : 'Перевод'}</small>${sayBtn(backS)}<span>${esc(backS)}</span>${exBlock(exOf(c)[0])}</div></div></div>
   <div class="tools">
     <button class="tool" data-a="cardUndo" ${M.hist.length ? '' : 'disabled'}>${ic('undo')} Назад</button>
     <button class="tool ${M.shuf ? 'on' : ''}" data-a="cardShuf">${ic('shuffle')} Перемешать</button>
@@ -551,6 +568,104 @@ function tile(i, el) {
   }
 }
 
+/* --- примеры предложений: общие функции --- */
+function exOf(c) { const k = exKey(c.t); return Object.prototype.hasOwnProperty.call(S.examples, k) ? S.examples[k] : []; }
+function exBlock(e) {
+  if (!e) return '';
+  return `<div class="ex"><div><div class="exen">${esc(e.en)}</div>${e.ru ? `<div class="exru">${esc(e.ru)}</div>` : ''}</div>${sayBtn(e.en)}</div>`;
+}
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function gapPos(en, gap) {                       // где в предложении стоит пропущенный кусок: [начало, конец] или null
+  const g = (gap || '').trim(); if (!g) return null;
+  let m = new RegExp('(^|[^\\p{L}\\p{N}])(' + reEsc(g) + ')(?![\\p{L}\\p{N}])', 'iu').exec(en);
+  if (m) return [m.index + m[1].length, m.index + m[1].length + m[2].length];
+  m = new RegExp(reEsc(g), 'iu').exec(en);
+  return m ? [m.index, m.index + m[0].length] : null;
+}
+const NOEX = '<div class="empty">Нет примеров. Настройки → Загрузить примеры</div>';
+const shuffleTok = t => { let r = shuffle(t), n = 0; while (t.length > 1 && r.join(' ') === t.join(' ') && n++ < 10) r = shuffle(t); return r; };
+function exStart(kind) {        // kind: 'gap' (пропуски, на слух) или 'sent' (собери предложение)
+  const s = getSet(cur().id), items = [];
+  for (const c of pool(s)) {
+    const list = exOf(c).filter(e => kind === 'sent' ? e.en.split(/\s+/).length >= 2 : gapPos(e.en, e.gap));
+    if (!list.length) continue;
+    const it = { c, e: list[Math.floor(Math.random() * list.length)], done: false, res: null, given: '', ru: false };
+    if (kind === 'sent') { it.tok = it.e.en.split(/\s+/); it.bank = shuffleTok(it.tok).map((w, i) => ({ w, i, used: false })); it.placed = []; }
+    items.push(it);
+  }
+  M.items = shuffle(items); M.i = 0; M.ok = 0; M.mc = true;
+  M.gp = s.cards.filter(valid).flatMap(c => exOf(c).filter(e => gapPos(e.en, e.gap)).map(e => ({ c, g: e.gap })));
+}
+function exOpts(it) {           // 4 варианта: верный gap и gap других слов набора
+  if (!it.opts) {
+    const right = norm(it.e.gap);
+    const others = shuffle([...new Map(M.gp.filter(x => x.c !== it.c && norm(x.g) && norm(x.g) !== right).map(x => [norm(x.g), x.g])).values()]).slice(0, 3);
+    it.opts = others.length ? shuffle([it.e.gap, ...others]) : [];
+  }
+  return it.opts;
+}
+function exFull(e) {
+  const p = gapPos(e.en, e.gap);
+  return p ? esc(e.en.slice(0, p[0])) + '<b>' + esc(e.en.slice(p[0], p[1])) + '</b>' + esc(e.en.slice(p[1])) : esc(e.en);
+}
+function exFeedback(it, right) {
+  if (it.res === 'ok') return '<div class="res ok"><b>Верно!</b></div>';
+  if (it.res === 'typo') return `<div class="res ok"><b>Верно, но с опечаткой</b><p>Правильно: ${esc(right)}</p></div>`;
+  return `<div class="res bad"><b>Неверно</b>${it.given ? `<p>Твой ответ: ${esc(it.given)}</p>` : ''}<p>Правильно: <b>${esc(right)}</b></p></div>`;
+}
+function exScreen(kind, title, body) {
+  if (!M.items) exStart(kind);
+  const n = M.items.length;
+  if (!n) return `${bar(title)}${NOEX}`;
+  if (M.i >= n) return `${bar(title)}<div class="ptop"><i style="width:100%"></i></div><div class="big"><b>${M.ok} / ${n}</b><span>верно</span></div>
+    <div class="row" style="flex-direction:column;margin-top:20px"><button class="btn" data-a="exRetry">Ещё раз</button><button class="btn ghost" data-a="back">К набору</button></div>`;
+  return `${bar(title)}<div class="ptop"><i style="width:${M.i / n * 100}%"></i></div>${body(M.items[M.i], n)}`;
+}
+const exNextBtn = '<button class="btn wide" data-a="exNext" data-autofocus>Дальше</button>';
+const exBlanked = it => { const p = gapPos(it.e.en, it.e.gap); return esc(it.e.en.slice(0, p[0])) + '_____' + esc(it.e.en.slice(p[1])); };
+function exAnswer(given, res) {    // ответ засчитывается через grade(), как в «Тесте»
+  const it = M.items && M.items[M.i]; if (!it || it.done) return;
+  it.done = true; it.given = given; it.res = res;
+  const ok = res !== 'bad'; if (ok) M.ok++;
+  grade(it.c, ok); render();
+}
+const listenSay = () => { const it = M.items && M.items[M.i]; if (cur().v === 'listen' && it) speak(it.e.en); };
+
+/* --- пропуски --- */
+V.gaps = () => exScreen('gap', 'Пропуски', (it, n) => {
+  const opts = exOpts(it), mc = M.mc && opts.length >= 2;
+  let body;
+  if (it.done) body = exFeedback(it, it.e.gap) + exNextBtn;
+  else if (mc) body = `<div class="opts">${opts.map((o, i) => `<button class="opt" data-a="exPick" data-i="${i}">${esc(o)}</button>`).join('')}</div>`;
+  else body = `<form data-form="exWrite"><input class="inp" id="wa" placeholder="Впиши пропущенное" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-autofocus>
+      <button class="btn wide" style="margin-top:10px">Ответить</button></form>`;
+  if (it.done && mc) body = `<div class="opts">${opts.map(o => `<button class="opt ${o === it.e.gap ? 'ok' : o === it.given ? 'bad' : ''}" disabled>${esc(o)}</button>`).join('')}</div>` + body;
+  return `${!it.done && opts.length >= 2 ? `<div class="seg" style="margin:0 0 12px"><button class="${mc ? 'on' : ''}" data-a="exWay" data-f="mc">Выбор</button><button class="${mc ? '' : 'on'}" data-a="exWay" data-f="write">Ввод</button></div>` : ''}
+  <div class="q"><div class="qh"><span>${M.i + 1} из ${n} · Вставь пропущенное слово</span></div>
+  <div class="qt sm">${it.done ? exFull(it.e) : exBlanked(it)}</div>
+  ${it.ru ? `<div class="cand">${esc(it.e.ru) || 'Перевода нет'}</div>` : ''}
+  <button class="dk" style="margin:-6px 0 12px" data-a="exRu">Перевод предложения</button>${body}</div>`;
+});
+
+/* --- собери предложение --- */
+V.build = () => exScreen('sent', 'Собери предложение', (it, n) => {
+  const full = it.placed.length === it.bank.length;
+  return `<div class="q"><div class="qh"><span>${M.i + 1} из ${n} · Собери предложение</span></div>
+  ${it.e.ru ? `<div class="qt sm">${esc(it.e.ru)}</div>` : '<div class="qt sm">Расставь слова по порядку</div>'}
+  <div class="built ${it.done ? (it.res === 'ok' ? 'ok' : 'bad') : ''}">${it.placed.map(i => `<span class="tk">${esc(it.bank[i].w)}</span>`).join('') || '<span class="sub">Нажимай слова по порядку</span>'}</div>
+  <div class="bank">${it.bank.map(b => `<button class="tk ${b.used ? 'used' : ''}" data-a="exTok" data-i="${b.i}" ${b.used || it.done ? 'disabled' : ''}>${esc(b.w)}</button>`).join('')}</div>
+  ${it.done ? exFeedback(it, it.tok.join(' ')) + exNextBtn
+    : `<div class="row" style="margin-top:14px"><button class="btn ghost" data-a="exReset" ${it.placed.length ? '' : 'disabled'}>Сбросить</button><button class="btn" data-a="exCheck" ${full ? '' : 'disabled'}>Проверить</button></div>`}</div>`;
+});
+
+/* --- на слух --- */
+V.listen = () => exScreen('gap', 'На слух', (it, n) => `<div class="q"><div class="qh"><span>${M.i + 1} из ${n} · Прослушай и впиши пропущенное слово</span></div>
+  <div class="qt sm">${it.done ? exFull(it.e) : exBlanked(it)}</div>
+  <button class="btn ghost wide" style="margin-bottom:12px" data-a="exSay">${ic('sound')} Ещё раз</button>
+  ${it.done ? exFeedback(it, it.e.gap) + exNextBtn
+    : `<form data-form="exWrite"><input class="inp" id="wa" placeholder="Впиши пропущенное слово" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-autofocus>
+      <button class="btn wide" style="margin-top:10px">Ответить</button></form>`}</div>`);
+
 /* --- повторение (интервальное) --- */
 V.review = r => {
   if (!M.list) {
@@ -567,7 +682,8 @@ V.review = r => {
   return `${bar('Повторение')}<div class="ptop"><i style="width:${M.i / n * 100}%"></i></div>
   <div class="counter"><span>${M.i + 1} / ${n}</span><span>${esc(S.sets.find(s => s.cards.includes(c))?.title || '')}</span></div>
   <div class="q"><div class="qh"><span>${askLbl()}</span>${sayBtn(ask(c))}</div><div class="qt${sz(ask(c))}">${esc(ask(c))}</div>
-  ${M.show ? `<div class="cand" style="margin:0"><div class="qh" style="margin-bottom:4px"><span>Ответ</span>${sayBtn(ans(c))}</div>${esc(ans(c))}</div>` : ''}</div>
+  ${M.show ? `<div class="cand" style="margin:0"><div class="qh" style="margin-bottom:4px"><span>Ответ</span>${sayBtn(ans(c))}</div>${esc(ans(c))}</div>` : ''}
+  ${M.show && exOf(c).length ? `<div class="cand" style="margin:10px 0 0"><div class="qh" style="margin-bottom:4px"><span>Пример</span>${sayBtn(exOf(c)[0].en)}</div>${esc(exOf(c)[0].en)}${exOf(c)[0].ru ? `<div class="sub" style="margin-top:4px">${esc(exOf(c)[0].ru)}</div>` : ''}</div>` : ''}</div>
   ${M.show ? `<div class="row"><button class="btn red" data-a="revGrade" data-f="0">Не вспомнил</button><button class="btn green" data-a="revGrade" data-f="1">Вспомнил</button></div>`
            : `<button class="btn wide" data-a="revShow" data-autofocus>Показать ответ</button>`}
   <p class="hint" style="text-align:center">Сначала вспомни ответ сам, потом открой и честно оцени себя.</p>`;
@@ -588,7 +704,8 @@ V.settings = () => {
   <div class="card" style="padding:12px 16px">
     <p class="sub" style="margin:0 0 12px">${plural(S.sets.length, 'набор', 'набора', 'наборов')}, ${plural(words, 'карточка', 'карточки', 'карточек')}. Данные хранятся только на этом устройстве. Делай копию время от времени и сохраняй её в «Файлы» или iCloud Drive.</p>
     <div class="row" style="flex-direction:column"><button class="btn" data-a="backup">${ic('share')} Сохранить копию</button>
-    <label class="btn ghost">Восстановить из файла<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
+    <label class="btn ghost">Восстановить из файла<input type="file" id="restore" accept=".json,application/json" hidden></label>
+    <label class="btn ghost">Загрузить примеры<input type="file" id="exfile" accept=".json,application/json" hidden></label></div></div>
   <h2>Данные</h2>
   <button class="btn red wide" data-a="wipe">${ic('trash')} Удалить все данные</button>
   <p class="hint" style="margin-top:20px">Уруру ${VERSION}. Работает без интернета. Приложение ничего не отправляет в сеть: нет рекламы, аналитики и учётных записей.</p>`;
@@ -612,6 +729,7 @@ const A = {
     cleanup(); M = {};
     if (cur().v !== 'set') nav.pop();        // из одного режима в другой — без накопления экранов
     nav.push({ v, id }); if (only) M.only = only; render(true); autoSay();
+    if (v === 'listen') listenSay();
   },
   review: el => { go('review', { id: el.dataset.id || '' }); autoSay(); },
   delSet: el => { const s = getSet(el.dataset.id); dialog('Удалить набор?', `«${s.title}» и прогресс по нему будут удалены. Это нельзя отменить.`, [
@@ -681,12 +799,23 @@ const A = {
   /* подбор */
   tile: el => tile(+el.dataset.i, el),
   matchAgain: () => { cleanup(); M = {}; render(true); },
+  /* пропуски, собери предложение, на слух */
+  exWay: el => { M.mc = el.dataset.f === 'mc'; render(); },
+  exRu: () => { const it = M.items && M.items[M.i]; if (it) { it.ru = !it.ru; render(); } },
+  exPick: el => { const it = M.items && M.items[M.i]; if (!it || it.done) return; const o = exOpts(it)[+el.dataset.i]; exAnswer(o, o === it.e.gap ? 'ok' : 'bad'); },
+  exTok: el => { const it = M.items && M.items[M.i]; if (!it || it.done) return; const b = it.bank[+el.dataset.i]; if (!b || b.used) return; b.used = true; it.placed.push(b.i); render(); },
+  exReset: () => { const it = M.items && M.items[M.i]; if (!it || it.done) return; it.bank.forEach(b => { b.used = false; }); it.placed = []; render(); },
+  exCheck: () => { const it = M.items && M.items[M.i]; if (!it || it.done || it.placed.length !== it.bank.length) return;
+    const got = it.placed.map(i => it.bank[i].w).join(' '); exAnswer(got, got === it.tok.join(' ') ? 'ok' : 'bad'); },
+  exNext: () => { M.i++; render(true); listenSay(); },
+  exSay: () => { const it = M.items && M.items[M.i]; if (it) speak(it.e.en); },
+  exRetry: () => { cleanup(); M = {}; render(true); listenSay(); },
   /* повторение */
   revShow: () => { M.show = true; render(); },
   revGrade: el => { const ok = el.dataset.f === '1'; grade(M.list[M.i], ok); if (ok) M.ok++; M.i++; M.show = false; render(); autoSay(); },
   /* настройки */
   backup: async () => {
-    const data = JSON.stringify({ app: 'kartochki', v: 1, saved: new Date().toISOString(), sets: S.sets, settings: S.settings, stats: S.stats });
+    const data = JSON.stringify({ app: 'kartochki', v: 1, saved: new Date().toISOString(), sets: S.sets, settings: S.settings, stats: S.stats, examples: S.examples });
     const name = 'kartochki-' + today() + '.json';
     const file = new File([data], name, { type: 'application/json' });
     try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Резервная копия Уруру' }); return; } }
@@ -725,6 +854,24 @@ app.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.t && M.cfg) { M.cfg.types[t.dataset.t] = t.checked; return; }
   if (t.id === 'autoSpeak') { S.settings.autoSpeak = t.checked; save(); return; }
+  if (t.id === 'exfile' && t.files && t.files[0]) {
+    const f = t.files[0]; t.value = '';
+    if (f.size > 20 * 1024 * 1024) { toast('Файл слишком большой'); return; }
+    f.text().then(txt => {
+      let o; try { o = JSON.parse(txt); } catch (err) { toast('Это не файл примеров'); return; }
+      if (!o || o.app !== 'ururu-examples' || !Array.isArray(o.items)) { toast('Это не файл примеров Уруру'); return; }
+      const seen = new Set();
+      for (const it of o.items.slice(0, 20000)) {
+        if (!it || typeof it !== 'object' || typeof it.t !== 'string') continue;
+        const key = exKey(it.t).slice(0, 200), list = cleanExList(it.ex);
+        if (!key || key === '__proto__' || !list.length) continue;
+        S.examples[key] = list; seen.add(key);          // у слова примеры заменяются, остальные остаются
+      }
+      if (!seen.size) { toast('В файле нет подходящих примеров'); return; }
+      save(); render(); toast('Примеры добавлены: ' + plural(seen.size, 'слово', 'слова', 'слов'));
+    }).catch(() => toast('Не удалось прочитать файл'));
+    return;
+  }
   if (t.id === 'restore' && t.files && t.files[0]) {
     const f = t.files[0]; t.value = '';
     if (f.size > 20 * 1024 * 1024) { toast('Файл слишком большой'); return; }
@@ -745,6 +892,11 @@ app.addEventListener('submit', e => {
     const v = document.getElementById('wa').value;
     if (!v.trim()) { toast('Напиши ответ или нажми «Не знаю»'); return; }
     learnAnswer(v.trim(), check(v, ans(M.q.it.c)));
+  }
+  if (e.target.dataset.form === 'exWrite' && M.items && M.items[M.i] && !M.items[M.i].done) {
+    const v = document.getElementById('wa').value;
+    if (!v.trim()) { toast('Впиши пропущенное слово'); return; }
+    exAnswer(v.trim(), check(v, M.items[M.i].e.gap));
   }
 });
 // смахивание карточек
